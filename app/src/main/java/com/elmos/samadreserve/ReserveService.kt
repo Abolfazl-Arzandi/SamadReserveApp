@@ -177,7 +177,7 @@ class ReserveService : Service() {
                     statusText = "STANDBY",
                     nextCheckText = "Every 5m in background"
                 )
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                ServiceCompat.stopForeground(this@ReserveService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
             } else {
                 AppStateHolder.state.value = AppStateHolder.state.value.copy(
@@ -217,7 +217,6 @@ class ReserveService : Service() {
             )
             updateNotification(res.overallStatus)
 
-            // Trigger lock-screen confirmation notification as soon as at least one reservation succeeds
             val newlyReserved = res.days.filter {
                 it.detail.contains("Reserved in this run", ignoreCase = true)
             }
@@ -245,7 +244,7 @@ class ReserveService : Service() {
             statusText = "STANDBY",
             nextCheckText = "Every 5m in background"
         )
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -266,25 +265,27 @@ class ReserveService : Service() {
     }
 
     private fun createNotificationChannels() {
-        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
 
-        val bgChannel = NotificationChannel(
-            CHANNEL_ID,
-            "SamadYar Background Monitor",
-            NotificationManager.IMPORTANCE_LOW
-        )
-        nm.createNotificationChannel(bgChannel)
+            val bgChannel = NotificationChannel(
+                CHANNEL_ID,
+                "SamadYar Background Monitor",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            nm.createNotificationChannel(bgChannel)
 
-        val successChannel = NotificationChannel(
-            SUCCESS_CHANNEL_ID,
-            "Reservation Confirmations",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Alerts immediately when a lunch reservation succeeds"
-            enableVibration(true)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            val successChannel = NotificationChannel(
+                SUCCESS_CHANNEL_ID,
+                "Reservation Confirmations",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alerts immediately when a lunch reservation succeeds"
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(successChannel)
         }
-        nm.createNotificationChannel(successChannel)
     }
 
     private fun buildNotification(text: String): Notification {

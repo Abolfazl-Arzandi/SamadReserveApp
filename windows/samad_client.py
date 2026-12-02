@@ -6,7 +6,6 @@ import requests
 import urllib3
 from bs4 import BeautifulSoup
 
-# Suppress warnings when falling back on networks with incomplete SSL chains
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 LOGIN_URL = "https://stu.iust.ac.ir/"
@@ -22,24 +21,51 @@ WEEKDAYS = [
     "Friday",
 ]
 
-DEFAULT_SELFS = [
-    ("29", "مکمل رستوران آزاد1(دهکده خلاقیت ویونا) - 29"),
-    ("1", "غذاخوری برادران مرکزی - 1"),
-    ("10", "غذاخوری یاس (خواهران)(خان پاشا) - 10"),
-    ("38", "کلین فود (cleanfood) - 38"),
-    ("41", "کافه تریای کاله - 41"),
-    ("18", "کافه تریای3 (آنتراکت فود) - 18"),
-    ("19", "کافه تریای 5(بوستان حضرت معصومه(س)) - 19"),
-    ("32", "غذا خوری آزاد 2 (خواهران) - 32"),
-    ("31", "کافه تریای یاس خواهران2 - 31"),
-]
+ENGLISH_SELF_NAMES = {
+    "29": "Self 29 — Viona Restaurant (Azad 1)",
+    "1": "Self 1 — Central Brothers",
+    "10": "Self 10 — Yas (Sisters)",
+    "38": "Self 38 — CleanFood",
+    "41": "Self 41 — Kalleh Cafeteria",
+    "18": "Self 18 — Interact Food 3",
+    "19": "Self 19 — Boostan Masoumeh 5",
+    "32": "Self 32 — Azad 2 (Sisters)",
+    "31": "Self 31 — Yas Sisters 2",
+    "30": "Self 30 — Azad Dining Hall",
+}
+
+DEFAULT_SELFS = [(k, v) for k, v in ENGLISH_SELF_NAMES.items()]
+
+
+def to_english_self_name(sid: str, raw_name: str = "") -> str:
+    if sid in ENGLISH_SELF_NAMES:
+        return ENGLISH_SELF_NAMES[sid]
+    return f"Self {sid}"
+
+
+def translate_server_banner(raw_msg: str, status: str) -> str:
+    if not raw_msg:
+        return "No message from server."
+    if "با موفقیت" in raw_msg:
+        return "Reservation completed successfully!"
+    if "حداکثر سقف ممکن" in raw_msg:
+        return "Capacity is full for the selected meal(s)."
+    if "هیچ برنامه" in raw_msg:
+        return "No meal schedule has been defined for next week yet."
+    if "اعتبار" in raw_msg:
+        return "Insufficient credit or credit validation error."
+    if status == "error":
+        return "Server rejected the request (see Logs tab for details)."
+    if status == "success":
+        return "Request succeeded."
+    return "Checked server successfully (see Logs tab)."
 
 
 @dataclass
 class DayStatus:
     day_name: str
     jalali_date: str
-    status: str  # "OK", "FAILED", "DISABLED", "EMPTY", "OPEN"
+    status: str  # "OK", "FAILED", "DISABLED", "SKIPPED", "EMPTY", "OPEN"
     detail: str
     cb_name: str | None = None
     cb_val: str = "true"
@@ -62,7 +88,7 @@ class SamadClient:
         self.on_log = on_log or (lambda msg: None)
         self.on_meta_updated = on_meta_updated or (lambda selfs, credit: None)
         self.session = requests.Session()
-        self.session.verify = False  # Works reliably across all Windows networks/SSL chains
+        self.session.verify = False
         self.session.headers.update(
             {
                 "User-Agent": (
@@ -70,7 +96,7 @@ class SamadClient:
                     "AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0"
                 ),
-                "Accept-Language": "fa-IR,fa;q=0.9,en-US;q=0.8,en;q=0.7",
+                "Accept-Language": "en-US,en;q=0.9",
             }
         )
         self.last_base_url = LOGIN_URL
@@ -138,11 +164,7 @@ class SamadClient:
         login_soup = BeautifulSoup(login_resp.text, "html.parser")
 
         if not self._is_logged_in(login_soup):
-            err_divs = login_soup.select("form[name='loginForm'] div[style*='red']")
-            err_text = " | ".join(d.get_text(strip=True) for d in err_divs if d.get_text(strip=True))
-            _, banner_msg = self._get_banner_info(login_soup)
-            details = err_text or banner_msg or "Check username or password"
-            raise RuntimeError(f"Login failed: {details}")
+            raise RuntimeError("Login failed. Please check your Student ID and password.")
 
         self.on_log("Login successful!")
         self.last_base_url = login_resp.url
@@ -205,7 +227,7 @@ class SamadClient:
             sid = opt.get("value", "").strip()
             sname = opt.get_text(strip=True)
             if sid and sname:
-                result.append((sid, sname))
+                result.append((sid, to_english_self_name(sid, sname)))
         return result
 
     def _parse_credit(self, soup: BeautifulSoup) -> int | None:
@@ -289,7 +311,13 @@ class SamadClient:
 
         return results
 
-    def check_and_reserve_next_week(self, username: str, password: str, target_self_id: str) -> CycleResult:
+    def check_and_reserve_next_week(
+        self,
+        username: str,
+        password: str,
+        target_self_id: str,
+        allowed_days: set[str] | None = None,
+    ) -> CycleResult:
         panel_url = urljoin(self.last_base_url, PANEL_PATH)
         self.on_log("[3/6] Opening reservation panel...")
         resp = self.session.get(panel_url, timeout=TIMEOUT_SECONDS)
@@ -317,11 +345,11 @@ class SamadClient:
         # Select target self if needed
         if self._get_current_self_id(form) != target_self_id:
             if not any(sid == target_self_id for sid, _ in latest_selfs):
-                msg = f"Self ID {target_self_id} not found in dropdown."
+                msg = f"Self ID {target_self_id} not found for this account."
                 self.on_log(f"Error: {msg}")
                 return CycleResult(f"FAILED ({msg})", "error", msg, [], latest_selfs, latest_credit)
 
-            self.on_log(f"[4/6] Selecting self ID {target_self_id}...")
+            self.on_log(f"[4/6] Selecting Self {target_self_id}...")
             action_path, payload = self._build_res_form_payload(form, "method:showPanel")
             payload["selectedSelfDefId"] = target_self_id
             payload["selectedSelfDefIdCombo"] = target_self_id
@@ -367,13 +395,11 @@ class SamadClient:
                 latest_selfs = next_selfs
             if not any(sid == target_self_id for sid, _ in latest_selfs):
                 b_status, b_msg = self._get_banner_info(soup)
-                msg = f"Self ID {target_self_id} unavailable for next week."
+                msg = f"Self {target_self_id} unavailable for next week."
                 self.on_log(msg)
-                if b_msg:
-                    self.on_log(f"Server ({b_status}): {b_msg}")
-                return CycleResult("NO PROGRAM", b_status, b_msg or msg, [], latest_selfs, latest_credit)
+                return CycleResult("NO PROGRAM", b_status, translate_server_banner(b_msg, b_status), [], latest_selfs, latest_credit)
 
-            self.on_log(f"Re-selecting self ID {target_self_id} for next week...")
+            self.on_log(f"Re-selecting Self {target_self_id} for next week...")
             action_path, payload = self._build_res_form_payload(form, "method:showPanel")
             payload["selectedSelfDefId"] = target_self_id
             payload["selectedSelfDefIdCombo"] = target_self_id
@@ -399,20 +425,27 @@ class SamadClient:
         if not before_rows:
             msg = "No meal schedule defined for next week yet."
             self.on_log(msg)
-            if before_msg:
-                self.on_log(f"Server ({before_status}): {before_msg}")
-            return CycleResult("NO PROGRAM", before_status, before_msg or msg, [], latest_selfs, latest_credit)
+            return CycleResult("NO PROGRAM", before_status, msg, [], latest_selfs, latest_credit)
 
-        open_rows = [r for r in before_rows if r.status == "OPEN" and r.cb_name]
+        open_rows = [
+            r for r in before_rows
+            if r.status == "OPEN" and r.cb_name and (allowed_days is None or r.day_name in allowed_days)
+        ]
+
         if not open_rows:
-            self.on_log("No new open lunch slots found.")
-            if before_msg:
-                self.on_log(f"Server ({before_status}): {before_msg}")
+            self.on_log("No matching open lunch slots to reserve.")
+            display_rows = []
+            for r in before_rows:
+                if r.status == "OPEN" and allowed_days is not None and r.day_name not in allowed_days:
+                    display_rows.append(DayStatus(r.day_name, r.jalali_date, "SKIPPED", "Excluded by day filter"))
+                else:
+                    display_rows.append(r)
+
             return CycleResult(
-                "NO ACTION (All resolved/empty)",
+                "NO ACTION",
                 before_status,
-                before_msg or "Checked successfully; no open slots.",
-                before_rows,
+                "All selected days are already resolved or empty.",
+                display_rows,
                 latest_selfs,
                 latest_credit,
             )
@@ -449,7 +482,7 @@ class SamadClient:
         if latest_credit is not None:
             remain_credit = latest_credit - total_fee
             payload["remainCredit"] = str(remain_credit)
-            self.on_log(f"Credit: {latest_credit} -> {remain_credit} Rials (fee: {total_fee})")
+            self.on_log(f"Credit: {latest_credit:,} -> {remain_credit:,} IRR (fee: {total_fee:,})")
 
         self.on_log(f"Submitting reservation for {len(attempted_dates)} day(s)...")
         after_resp = self.session.post(
@@ -469,7 +502,8 @@ class SamadClient:
         self.on_meta_updated(latest_selfs, final_credit)
 
         after_status, after_msg = self._get_banner_info(after_soup)
-        self.on_log(f"Server ({after_status}): {after_msg or 'No banner message'}")
+        en_banner = translate_server_banner(after_msg, after_status)
+        self.on_log(f"Server ({after_status}): {en_banner}")
 
         after_form = after_soup.find("form", id="resFinalform")
         after_rows = self._inspect_week_lunch_table(after_form) if after_form else []
@@ -486,8 +520,10 @@ class SamadClient:
                     final_days.append(DayStatus(row.day_name, row.jalali_date, "OK", "Reserved in this run!"))
                 else:
                     failed_now += 1
-                    self.on_log(f"  -> {row.day_name} ({row.jalali_date}): FAILED (Rejected / full)")
-                    final_days.append(DayStatus(row.day_name, row.jalali_date, "FAILED", "Failed (rejected / capacity full)"))
+                    self.on_log(f"  -> {row.day_name} ({row.jalali_date}): FAILED (Capacity full / rejected)")
+                    final_days.append(DayStatus(row.day_name, row.jalali_date, "FAILED", "Capacity full / rejected"))
+            elif row.status == "OPEN" and allowed_days is not None and row.day_name not in allowed_days:
+                final_days.append(DayStatus(row.day_name, row.jalali_date, "SKIPPED", "Excluded by day filter"))
             else:
                 self.on_log(f"  -> {row.day_name} ({row.jalali_date}): {row.detail}")
                 final_days.append(row)
@@ -496,7 +532,7 @@ class SamadClient:
             overall = (
                 f"PARTIAL ({reserved_now} ok, {failed_now} failed)"
                 if reserved_now > 0
-                else f"FAILED ({failed_now} rejected by server)"
+                else f"FAILED ({failed_now} rejected)"
             )
         elif after_status == "success" or reserved_now > 0:
             overall = f"SUCCESS ({reserved_now} day(s) reserved)"
@@ -504,4 +540,4 @@ class SamadClient:
             overall = "UNKNOWN"
 
         self.on_log(f"Result: {overall}")
-        return CycleResult(overall, after_status, after_msg or overall, final_days, latest_selfs, final_credit)
+        return CycleResult(overall, after_status, en_banner, final_days, latest_selfs, final_credit)

@@ -4,15 +4,18 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -22,6 +25,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.launch
@@ -41,8 +45,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchAuto: SwitchMaterial
     private lateinit var actSelf: AutoCompleteTextView
     private lateinit var btnCheckNow: MaterialButton
-    private lateinit var btnAccount: MaterialButton
+    private lateinit var btnAccount: FrameLayout
     private lateinit var btnClearLogs: MaterialButton
+    private lateinit var controlCard: MaterialCardView
 
     private var currentSelfList: List<SelfOption> = emptyList()
 
@@ -67,6 +72,7 @@ class MainActivity : AppCompatActivity() {
         btnCheckNow = findViewById(R.id.btnCheckNow)
         btnAccount = findViewById(R.id.btnAccount)
         btnClearLogs = findViewById(R.id.btnClearLogs)
+        controlCard = findViewById(R.id.controlCard)
 
         requestNotificationPermissionIfNeeded()
 
@@ -175,16 +181,21 @@ class MainActivity : AppCompatActivity() {
         etPass.setText(prefs.getString("password", ""))
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("SAMADYAR ACCOUNT")
             .setView(view)
             .setCancelable(cancelable)
-            .setPositiveButton("DONE", null)
+            .setPositiveButton("SAVE", null)
             .apply {
                 if (cancelable) setNegativeButton("CANCEL", null)
             }
             .create()
 
         dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawable(
+                GradientDrawable().apply {
+                    cornerRadius = 28f * resources.displayMetrics.density
+                    setColor(Color.WHITE)
+                }
+            )
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val u = etUser.text?.toString()?.trim() ?: ""
                 val p = etPass.text?.toString()?.trim() ?: ""
@@ -205,6 +216,17 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun roundedBg(color: Int, radiusDp: Float, strokeColor: Int? = null, strokeDp: Float = 0f): GradientDrawable {
+        val d = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            cornerRadius = radiusDp * d
+            setColor(color)
+            if (strokeColor != null) setStroke((strokeDp * d).toInt().coerceAtLeast(1), strokeColor)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun renderUiState(st: UiState) {
         refreshAccountHeader(st.credit)
         updateSelfDropdown(st.selfOptions)
@@ -214,20 +236,23 @@ class MainActivity : AppCompatActivity() {
         if (switchAuto.isChecked != st.isRunning) {
             switchAuto.isChecked = st.isRunning
         }
+        controlCard.alpha = if (st.statusText.equals("CHECKING", ignoreCase = true) ||
+            st.statusText.startsWith("CHECKING", ignoreCase = true)
+        ) 0.86f else 1f
 
         tvServerBanner.text = st.serverMessage
         when (st.bannerStatus) {
             "success" -> {
-                tvServerBanner.setBackgroundColor(Color.parseColor("#ECFDF5"))
-                tvServerBanner.setTextColor(Color.parseColor("#065F46"))
+                tvServerBanner.background = roundedBg(Color.parseColor("#0B0B0B"), 16f)
+                tvServerBanner.setTextColor(Color.WHITE)
             }
             "error" -> {
-                tvServerBanner.setBackgroundColor(Color.parseColor("#FEF2F2"))
-                tvServerBanner.setTextColor(Color.parseColor("#991B1B"))
+                tvServerBanner.background = roundedBg(Color.WHITE, 16f, Color.parseColor("#0B0B0B"), 1.5f)
+                tvServerBanner.setTextColor(Color.parseColor("#0B0B0B"))
             }
             else -> {
-                tvServerBanner.setBackgroundColor(Color.parseColor("#F4F4F5"))
-                tvServerBanner.setTextColor(Color.parseColor("#3F3F46"))
+                tvServerBanner.background = roundedBg(Color.parseColor("#F1F1F1"), 16f)
+                tvServerBanner.setTextColor(Color.parseColor("#6E6E6E"))
             }
         }
 
@@ -235,56 +260,81 @@ class MainActivity : AppCompatActivity() {
         if (st.days.isEmpty()) {
             val tv = TextView(this).apply {
                 text = "No schedule loaded yet."
-                setTextColor(Color.parseColor("#71717A"))
+                setTextColor(Color.parseColor("#6E6E6E"))
                 textSize = 12.5f
+                setPadding(dp(4), dp(10), dp(4), dp(4))
             }
             llDaysContainer.addView(tv)
         } else {
             for (day in st.days) {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(24, 18, 24, 18)
-                    setBackgroundColor(Color.parseColor("#FAFAFA"))
-                    val lp = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                    lp.bottomMargin = 10
-                    layoutParams = lp
-                }
-
-                val leftTv = TextView(this).apply {
-                    text = "${day.dayName.uppercase()}  ${day.jalaliDate}"
-                    textSize = 12.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor("#111111"))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                }
-
-                val (badgeText, bg, fg) = when (day.status) {
-                    "OK" -> Triple("RESERVED", "#111111", "#FFFFFF")
-                    "FAILED" -> Triple("FULL / FAILED", "#FEE2E2", "#991B1B")
-                    "OPEN" -> Triple("OPEN", "#E4E4E7", "#111111")
-                    else -> Triple("EMPTY", "#F4F4F5", "#71717A")
-                }
-
-                val badgeTv = TextView(this).apply {
-                    text = badgeText
-                    textSize = 10.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(20, 8, 20, 8)
-                    setBackgroundColor(Color.parseColor(bg))
-                    setTextColor(Color.parseColor(fg))
-                }
-
-                row.addView(leftTv)
-                row.addView(badgeTv)
-                llDaysContainer.addView(row)
+                llDaysContainer.addView(buildDayRow(day))
             }
         }
 
         tvLogs.text = st.logs.joinToString("\n")
         svLogs.post { svLogs.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun buildDayRow(day: DayStatus): View {
+        val row = LayoutInflater.from(this).inflate(R.layout.item_day_row, llDaysContainer, false)
+        val flIcon = row.findViewById<FrameLayout>(R.id.flDayIcon)
+        val ivIcon = row.findViewById<ImageView>(R.id.ivDayIcon)
+        val tvName = row.findViewById<TextView>(R.id.tvDayName)
+        val tvDetail = row.findViewById<TextView>(R.id.tvDayDetail)
+        val tvBadge = row.findViewById<TextView>(R.id.tvDayBadge)
+
+        tvName.text = "${day.dayName.uppercase(Locale.US)}  •  ${day.jalaliDate}"
+        tvDetail.text = day.detail
+
+        val ink = Color.parseColor("#0B0B0B")
+        val white = Color.WHITE
+        val muted = Color.parseColor("#6E6E6E")
+        val fill = Color.parseColor("#F1F1F1")
+
+        when (day.status) {
+            "OK" -> {
+                flIcon.setBackgroundResource(R.drawable.bg_bubble_dark)
+                ivIcon.setImageResource(R.drawable.ic_check)
+                ivIcon.imageTintList = ColorStateList.valueOf(white)
+                tvBadge.text = "RESERVED"
+                tvBadge.background = roundedBg(ink, 12f)
+                tvBadge.setTextColor(white)
+            }
+            "FAILED" -> {
+                flIcon.setBackgroundResource(R.drawable.bg_bubble_dark)
+                ivIcon.setImageResource(R.drawable.ic_close)
+                ivIcon.imageTintList = ColorStateList.valueOf(white)
+                tvBadge.text = "FULL"
+                tvBadge.background = roundedBg(Color.parseColor("#1F1F1F"), 12f)
+                tvBadge.setTextColor(white)
+            }
+            "OPEN" -> {
+                flIcon.setBackgroundResource(R.drawable.bg_bubble_light)
+                ivIcon.setImageResource(R.drawable.ic_dot)
+                ivIcon.imageTintList = ColorStateList.valueOf(ink)
+                tvBadge.text = "OPEN"
+                tvBadge.background = roundedBg(white, 12f, ink, 1.2f)
+                tvBadge.setTextColor(ink)
+            }
+            "SKIPPED" -> {
+                flIcon.setBackgroundResource(R.drawable.bg_bubble_light)
+                ivIcon.setImageResource(R.drawable.ic_minus)
+                ivIcon.imageTintList = ColorStateList.valueOf(muted)
+                tvBadge.text = "SKIPPED"
+                tvBadge.background = roundedBg(fill, 12f)
+                tvBadge.setTextColor(muted)
+            }
+            else -> {
+                flIcon.setBackgroundResource(R.drawable.bg_bubble_light)
+                ivIcon.setImageResource(R.drawable.ic_minus)
+                ivIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#9A9A9A"))
+                tvBadge.text = if (day.status == "DISABLED") "LOCKED" else "EMPTY"
+                tvBadge.background = roundedBg(fill, 12f)
+                tvBadge.setTextColor(muted)
+            }
+        }
+        // Reset typeface weight so re-used rows stay bold.
+        tvBadge.setTypeface(null, Typeface.BOLD)
+        return row
     }
 }

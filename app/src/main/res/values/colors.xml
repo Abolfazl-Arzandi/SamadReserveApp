@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Monochrome design tokens -->
+    <color name="ink">#0B0B0B</color>
+    <color name="ink_soft">#1A1A1A</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="canvas">#F4F4F4</color>
+    <color name="fill">#F1F1F1</color>
+    <color name="line">#E7E7E7</color>
+    <color name="muted">#6E6E6E</color>
+    <color name="faint">#9A9A9A</color>
+    <color name="on_dark">#F2F2F2</color>
+    <color name="on_dark_muted">#9A9A9A</color>
+    <color name="dark_fill">#1C1C1C</color>
+    <color name="dark_line">#333333</color>
+</resources>

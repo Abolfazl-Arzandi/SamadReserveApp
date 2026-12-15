@@ -3,8 +3,8 @@ import os
 import sys
 from datetime import datetime, timedelta
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import Qt, QPointF, QRectF, QSize, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -38,6 +38,19 @@ SHORT_DAY_LABELS = {
     "Wednesday": "Wed",
 }
 
+INK = "#0B0B0B"
+SURFACE = "#FFFFFF"
+CANVAS = "#F4F4F4"
+FILL = "#F1F1F1"
+ROW_FILL = "#F6F6F6"
+LINE = "#E7E7E7"
+MUTED = "#6E6E6E"
+FAINT = "#9A9A9A"
+ON_DARK = "#F2F2F2"
+ON_DARK_MUTED = "#9A9A9A"
+DARK_FILL = "#1C1C1C"
+DARK_LINE = "#333333"
+
 
 def get_config_path() -> str:
     """Store config in %LOCALAPPDATA%\\SamadYar so Program Files install never hits PermissionError."""
@@ -50,7 +63,7 @@ def get_config_path() -> str:
 CONFIG_FILE = get_config_path()
 
 
-def apply_bubble_shadow(widget: QWidget, blur: int = 28, y_offset: int = 6, alpha: int = 15):
+def apply_bubble_shadow(widget: QWidget, blur: int = 26, y_offset: int = 5, alpha: int = 16):
     shadow = QGraphicsDropShadowEffect(widget)
     shadow.setBlurRadius(blur)
     shadow.setOffset(0, y_offset)
@@ -58,79 +71,137 @@ def apply_bubble_shadow(widget: QWidget, blur: int = 28, y_offset: int = 6, alph
     widget.setGraphicsEffect(shadow)
 
 
-def create_app_icon() -> QIcon:
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
+# ---------------------------------------------------------------------------
+# Hand-drawn bubble iconography (monochrome only)
+# ---------------------------------------------------------------------------
 
-    p.setBrush(QColor("#111111"))
+
+def draw_app_icon(p: QPainter, x: float, y: float, s: float):
+    p.save()
+    p.translate(x, y)
+    k = s / 64.0
     p.setPen(Qt.NoPen)
-    p.drawRoundedRect(4, 4, 56, 56, 18, 18)
+    p.setBrush(QColor(INK))
+    p.drawRoundedRect(QRectF(4 * k, 4 * k, 56 * k, 56 * k), 18 * k, 18 * k)
 
     p.setBrush(QColor("#FFFFFF"))
-    p.drawEllipse(29, 15, 6, 6)
-    p.drawPie(16, 19, 32, 32, 0 * 16, 180 * 16)
-    p.drawRoundedRect(13, 39, 38, 5, 2.5, 2.5)
+    p.drawEllipse(QPointF(32 * k, 17 * k), 3 * k, 3 * k)
+    p.drawPie(QRectF(16 * k, 20 * k, 32 * k, 32 * k), 0, 180 * 16)
+    p.drawRoundedRect(QRectF(12.5 * k, 40 * k, 39 * k, 5 * k), 2.5 * k, 2.5 * k)
 
-    p.setBrush(QColor("#22C55E"))
-    p.drawEllipse(42, 13, 9, 9)
-    p.end()
-    return QIcon(pm)
+    pen = QPen(QColor("#FFFFFF"), 1.6 * k)
+    pen.setCapStyle(Qt.RoundCap)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    p.setOpacity(0.55)
+    p.drawEllipse(QPointF(47 * k, 17 * k), 4.2 * k, 4.2 * k)
+    p.restore()
 
 
-def create_wallet_pixmap() -> QPixmap:
-    pm = QPixmap(22, 22)
+def create_app_icon() -> QIcon:
+    icon = QIcon()
+    for size in (24, 32, 48, 64, 128, 256):
+        pm = QPixmap(size, size)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        draw_app_icon(p, 0, 0, size)
+        p.end()
+        icon.addPixmap(pm)
+    return icon
+
+
+def create_glyph_pixmap(kind: str, color: str = INK, size: int = 20) -> QPixmap:
+    """Bubbly line glyphs drawn with round caps."""
+    pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(QColor("#111111"), 1.8)
+    k = size / 24.0
+    pen = QPen(QColor(color), max(1.5, 2.0 * k))
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
     p.setPen(pen)
     p.setBrush(Qt.NoBrush)
-    p.drawRoundedRect(2, 4, 18, 13, 5, 5)
-    p.drawRoundedRect(12, 8, 8, 5, 2.5, 2.5)
-    p.setBrush(QColor("#111111"))
-    p.drawEllipse(14.5, 9.8, 2, 2)
+
+    if kind == "wallet":
+        p.drawRoundedRect(QRectF(3.5 * k, 6 * k, 17 * k, 12.5 * k), 3.5 * k, 3.5 * k)
+        p.setBrush(QColor(color))
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QPointF(15.3 * k, 12.2 * k), 1.25 * k, 1.25 * k)
+    elif kind == "person":
+        p.drawEllipse(QPointF(12 * k, 9 * k), 3.6 * k, 3.6 * k)
+        path = QPainterPath()
+        path.moveTo(5 * k, 20 * k)
+        path.cubicTo(5 * k, 16.2 * k, 8.1 * k, 14.3 * k, 12 * k, 14.3 * k)
+        path.cubicTo(15.9 * k, 14.3 * k, 19 * k, 16.2 * k, 19 * k, 20 * k)
+        p.drawPath(path)
+    elif kind == "minus":
+        p.drawLine(QPointF(7 * k, 12 * k), QPointF(17 * k, 12 * k))
+    elif kind == "refresh":
+        rect = QRectF(5 * k, 5 * k, 14 * k, 14 * k)
+        p.drawArc(rect, 60 * 16, 290 * 16)
+        path = QPainterPath()
+        path.moveTo(16.5 * k, 3.4 * k)
+        path.lineTo(16.5 * k, 7.2 * k)
+        path.lineTo(12.7 * k, 7.2 * k)
+        p.drawPath(path)
     p.end()
     return pm
 
 
-def create_status_dot_pixmap(status: str) -> QPixmap:
-    """Draw a bubbly circular status icon for each day card."""
-    pm = QPixmap(26, 26)
+def create_status_bubble(status: str, size: int = 34) -> QPixmap:
+    """Draw the circular bubble status icon used on day rows."""
+    pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
+    s = float(size)
+    c = s / 2.0
+    r = c - 1.5
+    pen_w = max(2.1, s * 0.085)
 
     if status == "OK":
-        p.setBrush(QColor("#111111"))
-        p.drawEllipse(2, 2, 22, 22)
-        p.setPen(QPen(QColor("#FFFFFF"), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.drawLine(8, 13, 11, 16)
-        p.drawLine(11, 16, 18, 9)
+        p.setBrush(QColor(INK))
+        p.drawEllipse(QPointF(c, c), r, r)
+        pen = QPen(QColor("#FFFFFF"), pen_w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        p.setPen(pen)
+        p.drawLine(QPointF(c - r * 0.36, c + r * 0.02), QPointF(c - r * 0.08, c + r * 0.30))
+        p.drawLine(QPointF(c - r * 0.08, c + r * 0.30), QPointF(c + r * 0.40, c - r * 0.26))
     elif status == "FAILED":
-        p.setBrush(QColor("#FEE2E2"))
-        p.drawEllipse(2, 2, 22, 22)
-        p.setPen(QPen(QColor("#DC2626"), 2.2, Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(9, 9, 17, 17)
-        p.drawLine(17, 9, 9, 17)
+        p.setBrush(QColor(INK))
+        p.drawEllipse(QPointF(c, c), r, r)
+        pen = QPen(QColor("#FFFFFF"), pen_w, Qt.SolidLine, Qt.RoundCap)
+        p.setPen(pen)
+        d = r * 0.32
+        p.drawLine(QPointF(c - d, c - d), QPointF(c + d, c + d))
+        p.drawLine(QPointF(c + d, c - d), QPointF(c - d, c + d))
     elif status == "OPEN":
-        p.setBrush(QColor("#FEF3C7"))
-        p.drawEllipse(2, 2, 22, 22)
-        p.setBrush(QColor("#D97706"))
-        p.drawEllipse(9, 9, 8, 8)
+        p.setBrush(QColor(FILL))
+        p.drawEllipse(QPointF(c, c), r, r)
+        p.setBrush(QColor(INK))
+        p.drawEllipse(QPointF(c, c), r * 0.34, r * 0.34)
+    elif status == "SKIPPED":
+        p.setBrush(QColor(FILL))
+        p.drawEllipse(QPointF(c, c), r, r)
+        pen = QPen(QColor(MUTED), pen_w, Qt.SolidLine, Qt.RoundCap)
+        p.setPen(pen)
+        p.drawLine(QPointF(c - r * 0.34, c), QPointF(c + r * 0.34, c))
     else:
-        p.setBrush(QColor("#E4E4E7"))
-        p.drawEllipse(2, 2, 22, 22)
-        p.setPen(QPen(QColor("#71717A"), 2.0, Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(9, 13, 17, 13)
+        p.setBrush(QColor(FILL))
+        p.drawEllipse(QPointF(c, c), r, r)
+        pen = QPen(QColor(FAINT), pen_w, Qt.SolidLine, Qt.RoundCap)
+        p.setPen(pen)
+        p.drawLine(QPointF(c - r * 0.34, c), QPointF(c + r * 0.34, c))
 
     p.end()
     return pm
 
 
 class PillToggleSwitch(QAbstractButton):
+    """Bubbly toggle designed for the black control card."""
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCheckable(True)
@@ -142,12 +213,17 @@ class PillToggleSwitch(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
 
-        track_color = QColor("#111111") if self.isChecked() else QColor("#E4E4E7")
-        p.setBrush(track_color)
-        p.drawRoundedRect(0, 0, self.width(), self.height(), 16, 16)
+        if self.isChecked():
+            p.setBrush(QColor("#FFFFFF"))
+            p.drawRoundedRect(0, 0, self.width(), self.height(), 16, 16)
+            p.setBrush(QColor(INK))
+            thumb_x = self.width() - 28
+        else:
+            p.setBrush(QColor("#2B2B2B"))
+            p.drawRoundedRect(0, 0, self.width(), self.height(), 16, 16)
+            p.setBrush(QColor("#FFFFFF"))
+            thumb_x = 4
 
-        thumb_x = self.width() - 28 if self.isChecked() else 4
-        p.setBrush(QColor("#FFFFFF"))
         p.drawEllipse(thumb_x, 4, 24, 24)
         p.end()
 
@@ -208,50 +284,63 @@ class ReserveWorker(QThread):
 class LoginDialog(QDialog):
     def __init__(self, parent=None, username: str = "", password: str = "", cancelable: bool = True):
         super().__init__(parent)
-        self.setWindowTitle("SAMADYAR ACCOUNT")
-        self.setFixedWidth(380)
+        self.setWindowTitle("SamadYar Account")
+        self.setFixedWidth(400)
         self.setStyleSheet(
             """
             QDialog { background-color: #FFFFFF; }
-            QLabel { color: #111111; font-size: 12px; }
+            QLabel { color: #0B0B0B; font-size: 12px; background: transparent; }
             QLineEdit {
-                border: 1.5px solid #E4E4E7; border-radius: 16px;
-                padding: 10px 14px; background: #F8FAFC; color: #111111; font-size: 13px;
+                border: none; border-radius: 16px;
+                padding: 12px 14px; background: #F1F1F1; color: #0B0B0B; font-size: 13px;
             }
-            QLineEdit:focus { border: 1.5px solid #111111; background: #FFFFFF; }
+            QLineEdit:focus { background: #FFFFFF; border: 1.5px solid #0B0B0B; }
+            QCheckBox { color: #6E6E6E; font-size: 11.5px; spacing: 8px; }
+            QCheckBox::indicator { width: 16px; height: 16px; border: 1.5px solid #0B0B0B; border-radius: 5px; background: #FFFFFF; }
+            QCheckBox::indicator:checked { background: #0B0B0B; }
             QPushButton#btnSave {
-                background-color: #111111; color: #FFFFFF; border-radius: 18px;
-                padding: 9px 24px; font-weight: bold; font-size: 12px;
+                background-color: #0B0B0B; color: #FFFFFF; border: none; border-radius: 18px;
+                padding: 0px 26px; font-weight: bold; font-size: 11px; letter-spacing: 0.8px;
             }
+            QPushButton#btnSave:hover { background-color: #272727; }
             QPushButton#btnCancel {
-                background-color: #F4F4F5; color: #111111; border: none;
-                border-radius: 18px; padding: 9px 20px; font-weight: bold; font-size: 12px;
+                background-color: #F1F1F1; color: #0B0B0B; border: none;
+                border-radius: 18px; padding: 0px 22px; font-weight: bold; font-size: 11px; letter-spacing: 0.8px;
             }
+            QPushButton#btnCancel:hover { background-color: #E4E4E4; }
             """
         )
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(12)
-        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(10)
+        layout.setContentsMargins(28, 28, 28, 24)
 
-        title = QLabel("Samad Account")
-        title.setStyleSheet("font-size: 18px; font-weight: bold; color: #111111;")
+        # Bubble badge
+        badge = QLabel()
+        badge.setFixedSize(52, 52)
+        badge.setPixmap(create_app_icon().pixmap(52, 52))
+        badge.setStyleSheet("background: transparent;")
+        layout.addWidget(badge)
+
+        title = QLabel("Samad account")
+        title.setStyleSheet("font-size: 20px; font-weight: bold; color: #0B0B0B;")
         layout.addWidget(title)
 
-        note = QLabel("Stored locally on your Windows account and sent directly to stu.iust.ac.ir.")
+        note = QLabel("Stored only on this PC and sent directly to stu.iust.ac.ir.")
         note.setWordWrap(True)
-        note.setStyleSheet("color: #71717A; font-size: 11.5px;")
+        note.setStyleSheet("color: #6E6E6E; font-size: 12px;")
         layout.addWidget(note)
+        layout.addSpacing(8)
 
-        lbl_u = QLabel("Student ID (Username)")
-        lbl_u.setStyleSheet("font-weight: bold;")
+        lbl_u = QLabel("STUDENT ID")
+        lbl_u.setStyleSheet("font-weight: bold; font-size: 10.5px; letter-spacing: 1px; color: #6E6E6E;")
         self.et_user = QLineEdit(username)
         self.et_user.setPlaceholderText("e.g. 402531054")
         layout.addWidget(lbl_u)
         layout.addWidget(self.et_user)
 
-        lbl_p = QLabel("Password")
-        lbl_p.setStyleSheet("font-weight: bold;")
+        lbl_p = QLabel("PASSWORD")
+        lbl_p.setStyleSheet("font-weight: bold; font-size: 10.5px; letter-spacing: 1px; color: #6E6E6E;")
         self.et_pass = QLineEdit(password)
         self.et_pass.setEchoMode(QLineEdit.Password)
         self.et_pass.setPlaceholderText("Samad password")
@@ -259,22 +348,29 @@ class LoginDialog(QDialog):
         layout.addWidget(self.et_pass)
 
         self.chk_show = QCheckBox("Show password")
-        self.chk_show.setStyleSheet("color: #52525B; font-size: 11.5px;")
         self.chk_show.toggled.connect(
             lambda checked: self.et_pass.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password)
         )
         layout.addWidget(self.chk_show)
+        layout.addSpacing(6)
 
         btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
         btn_row.addStretch()
         if cancelable:
             btn_cancel = QPushButton("CANCEL")
             btn_cancel.setObjectName("btnCancel")
+            btn_cancel.setFixedHeight(36)
+            btn_cancel.setMinimumWidth(108)
+            btn_cancel.setCursor(Qt.PointingHandCursor)
             btn_cancel.clicked.connect(self.reject)
             btn_row.addWidget(btn_cancel)
 
-        btn_save = QPushButton("DONE")
+        btn_save = QPushButton("SAVE")
         btn_save.setObjectName("btnSave")
+        btn_save.setFixedHeight(36)
+        btn_save.setMinimumWidth(108)
+        btn_save.setCursor(Qt.PointingHandCursor)
         btn_save.clicked.connect(self._on_save)
         btn_row.addWidget(btn_save)
         layout.addLayout(btn_row)
@@ -293,8 +389,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("SamadYar — IUST Food Automation")
         self.setWindowIcon(create_app_icon())
-        self.setMinimumSize(860, 620)
-        self.resize(900, 650)
+        self.setMinimumSize(900, 640)
+        self.resize(960, 680)
 
         self.cfg = load_config()
         self.client = SamadClient()
@@ -332,57 +428,97 @@ class MainWindow(QMainWindow):
 
     def _setup_ui(self):
         self.setStyleSheet(
-            """
-            QMainWindow { background-color: #F2F3F7; }
-            QFrame#BubbleCard {
-                background-color: #FFFFFF;
-                border: 1px solid #EAECEF;
+            f"""
+            QMainWindow {{ background-color: {CANVAS}; }}
+            QWidget {{ color: {INK}; }}
+            QFrame#BubbleCard {{
+                background-color: {SURFACE};
+                border: 1px solid {LINE};
                 border-radius: 28px;
-            }
-            QFrame#DarkBubbleCard {
-                background-color: #111111;
+            }}
+            QFrame#DarkBubbleCard {{
+                background-color: {INK};
+                border: none;
                 border-radius: 28px;
-            }
-            QComboBox {
-                background-color: #F4F5F8;
-                border: 1px solid #E4E4E7;
-                border-radius: 18px;
-                padding: 10px 14px;
-                color: #111111;
-                font-size: 12.5px;
+            }}
+            QFrame#HeaderCard {{
+                background-color: {SURFACE};
+                border: 1px solid {LINE};
+                border-radius: 28px;
+            }}
+            QLabel {{ background: transparent; }}
+            QComboBox {{
+                background-color: {DARK_FILL};
+                border: 1px solid {DARK_LINE};
+                border-radius: 16px;
+                padding: 11px 16px;
+                color: {ON_DARK};
+                font-size: 13px;
                 font-weight: 600;
-            }
-            QComboBox::drop-down { border: none; width: 30px; }
-            QPushButton#PillBlack {
-                background-color: #111111; color: #FFFFFF;
-                border-radius: 20px; padding: 10px 24px;
-                font-weight: bold; font-size: 11.5px; letter-spacing: 0.6px;
-            }
-            QPushButton#PillBlack:hover { background-color: #27272A; }
-            QPushButton#PillBlack:disabled { background-color: #A1A1AA; }
-            QPushButton#PillSoft {
-                background-color: #F4F5F8; color: #111111;
+            }}
+            QComboBox:hover {{ border: 1px solid #555555; }}
+            QComboBox::drop-down {{ border: none; width: 30px; }}
+            QComboBox QAbstractItemView {{
+                background-color: {INK}; color: {ON_DARK};
+                border: 1px solid {DARK_LINE}; border-radius: 12px;
+                selection-background-color: {SURFACE}; selection-color: {INK};
+                outline: none; padding: 6px;
+            }}
+            QPushButton#PillWhite {{
+                background-color: {SURFACE}; color: {INK};
+                border: none; border-radius: 21px; padding: 0px 26px;
+                font-weight: bold; font-size: 11.5px; letter-spacing: 0.8px;
+            }}
+            QPushButton#PillWhite:hover {{ background-color: #E9E9E9; }}
+            QPushButton#PillWhite:pressed {{ background-color: #DADADA; }}
+            QPushButton#PillWhite:disabled {{ background-color: #6B6B6B; color: #D4D4D4; }}
+            QPushButton#PillSoft {{
+                background-color: {FILL}; color: {INK};
+                border: none; border-radius: 17px;
+                padding: 8px 16px; font-weight: bold; font-size: 11px; letter-spacing: 0.5px;
+            }}
+            QPushButton#PillSoft:hover {{ background-color: #E4E4E4; }}
+            QPushButton#PillDark {{
+                background-color: {DARK_FILL}; color: {ON_DARK};
+                border: none; border-radius: 15px;
+                padding: 0px 16px; font-weight: bold; font-size: 10.5px; letter-spacing: 0.6px;
+            }}
+            QPushButton#PillDark:hover {{ background-color: #2C2C2C; }}
+            QPushButton#NavPill {{
+                background-color: transparent; color: {MUTED};
                 border: none; border-radius: 16px;
-                padding: 8px 16px; font-weight: bold; font-size: 11px;
-            }
-            QPushButton#PillSoft:hover { background-color: #E4E4E7; }
-            QPushButton#NavPill {
-                background-color: transparent; color: #71717A;
-                border: none; border-radius: 16px;
-                padding: 7px 18px; font-weight: bold; font-size: 11.5px;
-            }
-            QPushButton#NavPill:checked {
-                background-color: #111111; color: #FFFFFF;
-            }
-            QPushButton#DayChip {
-                background-color: #F4F5F8; color: #A1A1AA;
-                border: 1px solid #E4E4E7; border-radius: 16px;
-                padding: 7px 0px; font-weight: bold; font-size: 11px;
-            }
-            QPushButton#DayChip:checked {
-                background-color: #111111; color: #FFFFFF;
-                border: 1px solid #111111;
-            }
+                padding: 8px 20px; font-weight: bold; font-size: 11.5px;
+            }}
+            QPushButton#NavPill:hover {{ color: {INK}; }}
+            QPushButton#NavPill:checked {{
+                background-color: {INK}; color: {SURFACE};
+            }}
+            QPushButton#DayChip {{
+                background-color: {DARK_FILL}; color: {ON_DARK_MUTED};
+                border: 1px solid {DARK_LINE}; border-radius: 16px;
+                padding: 8px 0px; font-weight: bold; font-size: 11px;
+            }}
+            QPushButton#DayChip:hover {{ border: 1px solid #666666; }}
+            QPushButton#DayChip:checked {{
+                background-color: {SURFACE}; color: {INK};
+                border: 1px solid {SURFACE};
+            }}
+            QPushButton#AccountBubble {{
+                background-color: {FILL}; border: none; border-radius: 22px;
+            }}
+            QPushButton#AccountBubble:hover {{ background-color: #E4E4E4; }}
+            QTextEdit#LogsBox {{
+                background-color: {INK}; color: #E4E4E4;
+                border: none; selection-background-color: #FFFFFF; selection-color: {INK};
+            }}
+            QScrollBar:vertical {{
+                background: transparent; width: 8px; margin: 2px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: #3A3A3A; border-radius: 4px; min-height: 30px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
             """
         )
 
@@ -392,34 +528,35 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(22, 18, 22, 22)
         outer.setSpacing(16)
 
-        # ================= TOP BUBBLE HEADER BAR =================
+        # ================= HEADER =================
         top_bar = QFrame()
-        top_bar.setObjectName("BubbleCard")
-        apply_bubble_shadow(top_bar, blur=24, y_offset=4, alpha=12)
+        top_bar.setObjectName("HeaderCard")
+        apply_bubble_shadow(top_bar, blur=22, y_offset=4, alpha=12)
         tb_l = QHBoxLayout(top_bar)
-        tb_l.setContentsMargins(20, 12, 20, 12)
-        tb_l.setSpacing(14)
+        tb_l.setContentsMargins(16, 10, 14, 10)
+        tb_l.setSpacing(12)
 
-        # Brand Badge
-        brand_dot = QLabel()
-        brand_dot.setPixmap(create_app_icon().pixmap(34, 34))
-        tb_l.addWidget(brand_dot)
+        brand_badge = QLabel()
+        brand_badge.setPixmap(create_app_icon().pixmap(42, 42))
+        tb_l.addWidget(brand_badge)
 
         brand_col = QVBoxLayout()
-        brand_col.setSpacing(1)
-        lbl_brand = QLabel("SAMADYAR")
-        lbl_brand.setStyleSheet("color: #111111; font-size: 16px; font-weight: bold; letter-spacing: 1px;")
+        brand_col.setSpacing(0)
+        lbl_brand = QLabel("SamadYar")
+        lbl_brand.setStyleSheet(f"color: {INK}; font-size: 19px; font-weight: bold;")
         self.tv_account_info = QLabel("ID: NOT SET")
-        self.tv_account_info.setStyleSheet("color: #71717A; font-size: 11px; font-weight: bold;")
+        self.tv_account_info.setStyleSheet(
+            f"color: {MUTED}; font-size: 10.5px; font-weight: bold; letter-spacing: 1px;"
+        )
         brand_col.addWidget(lbl_brand)
         brand_col.addWidget(self.tv_account_info)
         tb_l.addLayout(brand_col)
-
         tb_l.addStretch()
 
-        # Pill Tab Switcher (Dashboard / Logs)
+        # Pill nav switcher
         nav_wrap = QFrame()
-        nav_wrap.setStyleSheet("background-color: #F4F5F8; border-radius: 20px;")
+        nav_wrap.setObjectName("NavWrap")
+        nav_wrap.setStyleSheet(f"QFrame#NavWrap {{ background-color: {FILL}; border-radius: 20px; }}")
         nav_l = QHBoxLayout(nav_wrap)
         nav_l.setContentsMargins(4, 4, 4, 4)
         nav_l.setSpacing(4)
@@ -440,35 +577,38 @@ class MainWindow(QMainWindow):
         nav_l.addWidget(self.btn_tab_dash)
         nav_l.addWidget(self.btn_tab_logs)
         tb_l.addWidget(nav_wrap)
-
         tb_l.addStretch()
 
-        # Wallet Bubble Pill
+        # Wallet pill
         wallet_pill = QFrame()
+        wallet_pill.setObjectName("WalletPill")
         wallet_pill.setStyleSheet(
-            "background-color: #F4F5F8; border-radius: 18px; border: 1px solid #E4E4E7;"
+            f"QFrame#WalletPill {{ background-color: {SURFACE}; border-radius: 18px; border: 1px solid {LINE}; }}"
         )
         w_layout = QHBoxLayout(wallet_pill)
         w_layout.setContentsMargins(12, 6, 14, 6)
         w_layout.setSpacing(7)
         w_icon = QLabel()
-        w_icon.setPixmap(create_wallet_pixmap())
-        w_icon.setStyleSheet("border: none;")
+        w_icon.setPixmap(create_glyph_pixmap("wallet", INK, 17))
         self.tv_wallet = QLabel("— IRR")
-        self.tv_wallet.setStyleSheet("color: #111111; font-size: 12px; font-weight: bold; border: none;")
+        self.tv_wallet.setStyleSheet(f"color: {INK}; font-size: 12px; font-weight: bold; border: none;")
         w_layout.addWidget(w_icon)
         w_layout.addWidget(self.tv_wallet)
         tb_l.addWidget(wallet_pill)
 
-        btn_account = QPushButton("ACCOUNT")
-        btn_account.setObjectName("PillSoft")
+        # Account bubble
+        btn_account = QPushButton()
+        btn_account.setObjectName("AccountBubble")
+        btn_account.setFixedSize(44, 44)
+        btn_account.setIcon(QIcon(create_glyph_pixmap("person", INK, 20)))
+        btn_account.setIconSize(QSize(20, 20))
         btn_account.setCursor(Qt.PointingHandCursor)
+        btn_account.setToolTip("Account settings")
         btn_account.clicked.connect(lambda: self.open_account_dialog(cancelable=True))
         tb_l.addWidget(btn_account)
-
         outer.addWidget(top_bar)
 
-        # ================= STACKED PAGES (0: Dashboard, 1: Logs) =================
+        # ================= PAGES =================
         self.pages = QStackedWidget()
         outer.addWidget(self.pages, stretch=1)
 
@@ -476,23 +616,26 @@ class MainWindow(QMainWindow):
         dash_page = QWidget()
         dash_layout = QHBoxLayout(dash_page)
         dash_layout.setContentsMargins(0, 0, 0, 0)
-        dash_layout.setSpacing(18)
+        dash_layout.setSpacing(16)
 
-        # Left Bubble Card: Monitor + Self + Day Filters
+        # ---- LEFT: black control card ----
         ctrl_card = QFrame()
-        ctrl_card.setObjectName("BubbleCard")
-        apply_bubble_shadow(ctrl_card)
+        ctrl_card.setObjectName("DarkBubbleCard")
+        apply_bubble_shadow(ctrl_card, blur=30, y_offset=6, alpha=26)
         c_layout = QVBoxLayout(ctrl_card)
-        c_layout.setContentsMargins(22, 22, 22, 22)
-        c_layout.setSpacing(14)
+        c_layout.setContentsMargins(24, 24, 24, 24)
+        c_layout.setSpacing(12)
 
         c_top = QHBoxLayout()
+        c_top.setSpacing(10)
         c_st = QVBoxLayout()
-        c_st.setSpacing(3)
-        c_sub = QLabel("AUTO MONITOR —")
-        c_sub.setStyleSheet("color: #71717A; font-size: 10.5px; font-weight: bold; letter-spacing: 1px;")
+        c_st.setSpacing(2)
+        c_sub = QLabel("AUTO MONITOR")
+        c_sub.setStyleSheet(
+            f"color: {ON_DARK_MUTED}; font-size: 10px; font-weight: bold; letter-spacing: 1.6px;"
+        )
         self.tv_state = QLabel("STANDBY")
-        self.tv_state.setStyleSheet("color: #111111; font-size: 24px; font-weight: bold;")
+        self.tv_state.setStyleSheet(f"color: {ON_DARK}; font-size: 28px; font-weight: bold;")
         c_st.addWidget(c_sub)
         c_st.addWidget(self.tv_state)
         c_top.addLayout(c_st)
@@ -500,19 +643,26 @@ class MainWindow(QMainWindow):
 
         self.toggle_auto = PillToggleSwitch()
         self.toggle_auto.clicked.connect(self.on_toggle_auto)
-        c_top.addWidget(self.toggle_auto)
+        c_top.addWidget(self.toggle_auto, alignment=Qt.AlignVCenter)
         c_layout.addLayout(c_top)
+        c_layout.addSpacing(6)
 
-        lbl_self = QLabel("DINING HALL (SELF)")
-        lbl_self.setStyleSheet("color: #71717A; font-size: 10.5px; font-weight: bold; letter-spacing: 1px;")
+        lbl_self = QLabel("DINING HALL")
+        lbl_self.setStyleSheet(
+            f"color: {ON_DARK_MUTED}; font-size: 10px; font-weight: bold; letter-spacing: 1.6px;"
+        )
         c_layout.addWidget(lbl_self)
 
         self.cmb_self = QComboBox()
+        self.cmb_self.setCursor(Qt.PointingHandCursor)
         self.cmb_self.currentIndexChanged.connect(self.on_self_changed)
         c_layout.addWidget(self.cmb_self)
+        c_layout.addSpacing(4)
 
         lbl_days_filter = QLabel("RESERVE THESE DAYS")
-        lbl_days_filter.setStyleSheet("color: #71717A; font-size: 10.5px; font-weight: bold; letter-spacing: 1px;")
+        lbl_days_filter.setStyleSheet(
+            f"color: {ON_DARK_MUTED}; font-size: 10px; font-weight: bold; letter-spacing: 1.6px;"
+        )
         c_layout.addWidget(lbl_days_filter)
 
         chips_row = QHBoxLayout()
@@ -532,16 +682,16 @@ class MainWindow(QMainWindow):
         c_layout.addStretch()
 
         c_bot = QHBoxLayout()
+        c_bot.setSpacing(10)
         self.tv_next_check = QLabel("Every 5m in background")
         self.tv_next_check.setStyleSheet(
-            "background-color: #F4F5F8; color: #52525B; border-radius: 16px; "
-            "padding: 8px 14px; font-size: 11.5px; font-weight: 600;"
+            f"color: {ON_DARK_MUTED}; font-size: 12px; font-weight: 500; background: transparent;"
         )
-        c_bot.addWidget(self.tv_next_check)
-        c_bot.addStretch()
+        c_bot.addWidget(self.tv_next_check, stretch=1)
 
         self.btn_check_now = QPushButton("CHECK NOW")
-        self.btn_check_now.setObjectName("PillBlack")
+        self.btn_check_now.setObjectName("PillWhite")
+        self.btn_check_now.setFixedHeight(42)
         self.btn_check_now.setCursor(Qt.PointingHandCursor)
         self.btn_check_now.clicked.connect(self.run_check_cycle)
         c_bot.addWidget(self.btn_check_now)
@@ -549,30 +699,38 @@ class MainWindow(QMainWindow):
 
         dash_layout.addWidget(ctrl_card, stretch=4)
 
-        # Right Bubble Card: Next Week Lunch Status
+        # ---- RIGHT: white schedule card ----
         sched_card = QFrame()
         sched_card.setObjectName("BubbleCard")
         apply_bubble_shadow(sched_card)
         s_layout = QVBoxLayout(sched_card)
-        s_layout.setContentsMargins(22, 22, 22, 22)
-        s_layout.setSpacing(12)
+        s_layout.setContentsMargins(24, 22, 24, 22)
+        s_layout.setSpacing(10)
 
-        lbl_sched = QLabel("NEXT WEEK LUNCH STATUS —")
-        lbl_sched.setStyleSheet("color: #71717A; font-size: 10.5px; font-weight: bold; letter-spacing: 1px;")
-        s_layout.addWidget(lbl_sched)
+        s_hdr = QHBoxLayout()
+        lbl_sched = QLabel("NEXT WEEK LUNCH")
+        lbl_sched.setStyleSheet(
+            f"color: {MUTED}; font-size: 10px; font-weight: bold; letter-spacing: 1.6px;"
+        )
+        s_hdr.addWidget(lbl_sched)
+        s_hdr.addStretch()
+        s_icon = QLabel()
+        s_icon.setPixmap(create_glyph_pixmap("refresh", MUTED, 16))
+        s_hdr.addWidget(s_icon)
+        s_layout.addLayout(s_hdr)
 
-        self.tv_banner = QLabel("Click CHECK NOW or enable Auto Monitor.")
+        self.tv_banner = QLabel("Tap CHECK NOW or enable Auto Monitor.")
         self.tv_banner.setWordWrap(True)
         self.tv_banner.setStyleSheet(
-            "background-color: #F4F5F8; color: #3F3F46; border-radius: 16px; "
+            f"background-color: {FILL}; color: {MUTED}; border: 1px solid {FILL}; border-radius: 16px; "
             "padding: 12px 16px; font-size: 12.5px; font-weight: 500;"
         )
         s_layout.addWidget(self.tv_banner)
 
         self.days_container = QVBoxLayout()
-        self.days_container.setSpacing(10)
+        self.days_container.setSpacing(8)
         empty_lbl = QLabel("No schedule loaded yet.")
-        empty_lbl.setStyleSheet("color: #71717A; font-size: 12.5px; padding: 8px;")
+        empty_lbl.setStyleSheet(f"color: {MUTED}; font-size: 12.5px; padding: 8px;")
         self.days_container.addWidget(empty_lbl)
         s_layout.addLayout(self.days_container)
         s_layout.addStretch()
@@ -580,38 +738,40 @@ class MainWindow(QMainWindow):
         dash_layout.addWidget(sched_card, stretch=5)
         self.pages.addWidget(dash_page)
 
-        # ---- PAGE 1: DEDICATED LOGS TAB ----
+        # ---- PAGE 1: LOGS ----
         logs_page = QWidget()
         lp_layout = QVBoxLayout(logs_page)
         lp_layout.setContentsMargins(0, 0, 0, 0)
 
         logs_card = QFrame()
         logs_card.setObjectName("DarkBubbleCard")
-        apply_bubble_shadow(logs_card)
+        apply_bubble_shadow(logs_card, blur=30, y_offset=6, alpha=26)
         l_layout = QVBoxLayout(logs_card)
-        l_layout.setContentsMargins(22, 20, 22, 20)
-        l_layout.setSpacing(10)
+        l_layout.setContentsMargins(24, 20, 24, 20)
+        l_layout.setSpacing(12)
 
         l_hdr = QHBoxLayout()
-        lbl_logs = QLabel("SYSTEM & SERVER LOGS —")
-        lbl_logs.setStyleSheet("color: #A1A1AA; font-size: 11px; font-weight: bold; letter-spacing: 1px;")
+        lbl_logs = QLabel("LIVE LOGS")
+        lbl_logs.setStyleSheet(
+            f"color: {ON_DARK_MUTED}; font-size: 10.5px; font-weight: bold; letter-spacing: 1.6px;"
+        )
         l_hdr.addWidget(lbl_logs)
         l_hdr.addStretch()
 
-        btn_clear = QPushButton("CLEAR LOGS")
-        btn_clear.setStyleSheet(
-            "background-color: #27272A; color: #FFFFFF; border-radius: 14px; "
-            "padding: 6px 14px; font-weight: bold; font-size: 10.5px;"
-        )
+        btn_clear = QPushButton("CLEAR")
+        btn_clear.setObjectName("PillDark")
+        btn_clear.setFixedHeight(30)
         btn_clear.setCursor(Qt.PointingHandCursor)
-        btn_clear.clicked.connect(lambda: self.te_logs.setPlainText("Logs cleared."))
+        btn_clear.clicked.connect(lambda: self.te_logs.setPlainText(
+            f"[{datetime.now().strftime('%H:%M:%S')}] Logs cleared."
+        ))
         l_hdr.addWidget(btn_clear)
         l_layout.addLayout(l_hdr)
 
         self.te_logs = QTextEdit()
+        self.te_logs.setObjectName("LogsBox")
         self.te_logs.setReadOnly(True)
-        self.te_logs.setFont(QFont("Consolas", 10))
-        self.te_logs.setStyleSheet("background-color: #111111; color: #E4E4E7; border: none;")
+        self.te_logs.setFont(QFont("Cascadia Mono", 10))
         self.te_logs.setPlainText(f"[{datetime.now().strftime('%H:%M:%S')}] SamadYar ready.")
         l_layout.addWidget(self.te_logs)
 
@@ -730,24 +890,29 @@ class MainWindow(QMainWindow):
         if credit is not None:
             self._refresh_account_header(credit)
 
+    def _set_banner(self, text: str, kind: str):
+        self.tv_banner.setText(text)
+        if kind == "success":
+            self.tv_banner.setStyleSheet(
+                f"background-color: {INK}; color: {SURFACE}; border: 1px solid {INK}; "
+                "border-radius: 16px; padding: 12px 16px; font-size: 12.5px; font-weight: bold;"
+            )
+        elif kind == "error":
+            self.tv_banner.setStyleSheet(
+                f"background-color: {SURFACE}; color: {INK}; border: 1.5px solid {INK}; "
+                "border-radius: 16px; padding: 12px 16px; font-size: 12.5px; font-weight: bold;"
+            )
+        else:
+            self.tv_banner.setStyleSheet(
+                f"background-color: {FILL}; color: {MUTED}; border: 1px solid {FILL}; "
+                "border-radius: 16px; padding: 12px 16px; font-size: 12.5px; font-weight: 500;"
+            )
+
     def _on_cycle_result(self, res: CycleResult):
         self.btn_check_now.setEnabled(True)
         self._update_after_cycle_status()
 
-        self.tv_banner.setText(f"{res.overall_status}  —  {res.server_message}")
-        if res.banner_status == "success":
-            self.tv_banner.setStyleSheet(
-                "background-color: #ECFDF5; color: #065F46; border-radius: 16px; padding: 12px 16px; font-size: 12.5px; font-weight: 600;"
-            )
-        elif res.banner_status == "error":
-            self.tv_banner.setStyleSheet(
-                "background-color: #FEF2F2; color: #991B1B; border-radius: 16px; padding: 12px 16px; font-size: 12.5px; font-weight: 600;"
-            )
-        else:
-            self.tv_banner.setStyleSheet(
-                "background-color: #F4F5F8; color: #3F3F46; border-radius: 16px; padding: 12px 16px; font-size: 12.5px; font-weight: 500;"
-            )
-
+        self._set_banner(f"{res.overall_status}  —  {res.server_message}", res.banner_status)
         self._render_days(res.days)
 
         newly_reserved = [d for d in res.days if "Reserved in this run" in d.detail]
@@ -764,10 +929,7 @@ class MainWindow(QMainWindow):
     def _on_cycle_error(self, err: str):
         self.btn_check_now.setEnabled(True)
         self.append_log(err)
-        self.tv_banner.setText(err)
-        self.tv_banner.setStyleSheet(
-            "background-color: #FEF2F2; color: #991B1B; border-radius: 16px; padding: 12px 16px; font-size: 12.5px; font-weight: 600;"
-        )
+        self._set_banner(err, "error")
         self._update_after_cycle_status()
 
     def _update_after_cycle_status(self):
@@ -783,51 +945,55 @@ class MainWindow(QMainWindow):
         while self.days_container.count():
             item = self.days_container.takeAt(0)
             if item.widget():
+                item.widget().setParent(None)
                 item.widget().deleteLater()
 
         if not days:
             lbl = QLabel("No schedule loaded yet.")
-            lbl.setStyleSheet("color: #71717A; font-size: 12.5px; padding: 8px;")
+            lbl.setStyleSheet(f"color: {MUTED}; font-size: 12.5px; padding: 8px;")
             self.days_container.addWidget(lbl)
             return
 
         for d in days:
             row_frame = QFrame()
-            row_frame.setStyleSheet("background-color: #F4F5F8; border-radius: 20px;")
+            row_frame.setObjectName("DayRow")
+            row_frame.setStyleSheet(f"QFrame#DayRow {{ background-color: {ROW_FILL}; border-radius: 18px; }}")
             row_l = QHBoxLayout(row_frame)
-            row_l.setContentsMargins(14, 12, 16, 12)
+            row_l.setContentsMargins(12, 11, 14, 11)
             row_l.setSpacing(12)
 
             dot_lbl = QLabel()
-            dot_lbl.setPixmap(create_status_dot_pixmap(d.status))
+            dot_lbl.setFixedSize(34, 34)
+            dot_lbl.setPixmap(create_status_bubble(d.status, 34))
             row_l.addWidget(dot_lbl)
 
             text_col = QVBoxLayout()
             text_col.setSpacing(1)
             day_lbl = QLabel(f"{d.day_name.upper()}  •  {d.jalali_date}")
-            day_lbl.setStyleSheet("color: #111111; font-size: 12.5px; font-weight: bold;")
+            day_lbl.setStyleSheet(f"color: {INK}; font-size: 12.5px; font-weight: bold; letter-spacing: 0.4px;")
             detail_lbl = QLabel(d.detail)
-            detail_lbl.setStyleSheet("color: #71717A; font-size: 11px;")
+            detail_lbl.setStyleSheet(f"color: {MUTED}; font-size: 11px;")
             text_col.addWidget(day_lbl)
             text_col.addWidget(detail_lbl)
-            row_l.addLayout(text_col)
-            row_l.addStretch()
+            row_l.addLayout(text_col, 1)
 
             if d.status == "OK":
-                b_txt, bg, fg = "RESERVED", "#111111", "#FFFFFF"
+                b_txt, bg, fg, border = "RESERVED", INK, "#FFFFFF", INK
             elif d.status == "FAILED":
-                b_txt, bg, fg = "FULL / FAILED", "#FEE2E2", "#991B1B"
+                b_txt, bg, fg, border = "FULL", "#1F1F1F", "#FFFFFF", "#1F1F1F"
             elif d.status == "OPEN":
-                b_txt, bg, fg = "OPEN", "#E4E4E7", "#111111"
+                b_txt, bg, fg, border = "OPEN", SURFACE, INK, INK
             elif d.status == "SKIPPED":
-                b_txt, bg, fg = "SKIPPED", "#E4E4E7", "#52525B"
+                b_txt, bg, fg, border = "SKIPPED", FILL, MUTED, FILL
             else:
-                b_txt, bg, fg = "EMPTY", "#FFFFFF", "#71717A"
+                b_txt = "LOCKED" if d.status == "DISABLED" else "EMPTY"
+                bg, fg, border = FILL, MUTED, FILL
 
             badge = QLabel(b_txt)
+            badge.setAlignment(Qt.AlignCenter)
             badge.setStyleSheet(
-                f"background-color: {bg}; color: {fg}; border-radius: 12px; "
-                "padding: 5px 14px; font-size: 10.5px; font-weight: bold;"
+                f"background-color: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 12px; "
+                "padding: 5px 12px; font-size: 9.5px; font-weight: bold; letter-spacing: 0.8px;"
             )
             row_l.addWidget(badge)
             self.days_container.addWidget(row_frame)

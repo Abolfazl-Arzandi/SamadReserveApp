@@ -11,6 +11,17 @@
 - **نمایش موجودی و وضعیت هفته:** نمایش موجودی کیف پول سماد، وضعیت تک‌تک روزهای هفته آینده (شنبه تا چهارشنبه) و لاگ لحظه‌ای پیام‌های سرور.
 - **حفظ حریم خصوصی:** اطلاعات کاربری (شماره دانشجویی و رمز عبور) فقط به‌صورت محلی روی گوشی خودتان ذخیره می‌شود و ارتباط مستقیماً با سرور دانشگاه برقرار می‌گردد (بدون هیچ سرور واسط).
 
+## 💻 نسخه ویندوز
+علاوه بر نسخه اندروید، یک نسخه دسکتاپ ویندوزی از سمادیار (Python + PySide6) در پوشه [`windows/`](windows/) قرار دارد که همان پایش خودکار و رزرو را روی ویندوز انجام می‌دهد:
+
+```bash
+cd windows
+pip install -r requirements.txt
+python main.py
+```
+
+یا کافی است فایل `run_samadyar.bat` را اجرا کنید.
+
 ## 📥 دانلود و نصب
 1. از بخش [**Releases**](https://github.com/Abolfazl-Arzandi/SamadReserveApp/releases/latest) آخرین نسخه فایل `SamadYar-v1.0.0.apk` را دانلود و نصب کنید.
 2. در اولین اجرا، دسترسی **Notification** را تایید کرده و شماره دانشجویی و رمز عبور سامانه سماد را وارد کنید.
@@ -22,6 +33,9 @@
 
 ## ⚠️ سلب مسئولیت
 این برنامه یک ابزار غیررسمی و دانشجویی است و هیچ وابستگی رسمی به سامانه سماد یا اداره تغذیه دانشگاه علم و صنعت ندارد. سورس‌کد به‌صورت کامل برای بررسی و اطمینان دانشجویان در دسترس است.
+
+## 📄 لایسنس
+MIT — متن کامل در [LICENSE](LICENSE).
 
 </div>
 
@@ -47,11 +61,28 @@ A lightweight, open-source Android application for automatically checking and re
 > To prevent Android from killing the background monitor while the screen is locked, set battery usage to **Unrestricted**:  
 > `Settings -> Apps -> SamadYar -> Battery -> Unrestricted`
 
+## 💻 Windows Desktop Version
+
+A desktop version of SamadYar built with Python + PySide6 lives in [`windows/`](windows/) and performs the same background monitoring and auto-reservation on Windows:
+
+```bash
+cd windows
+pip install -r requirements.txt
+python main.py
+```
+
+Or simply double-click `run_samadyar.bat`.
+
 ## 🛠️ Tech Stack
 - **Language:** Kotlin
 - **Networking & HTML Parsing:** OkHttp + Jsoup
 - **Concurrency & Background:** Kotlin Coroutines + Android Foreground Service (`dataSync`)
+- **Windows Desktop:** Python + PySide6
 - **CI/CD:** GitHub Actions (automated APK build)
 
 ## ⚠️ Disclaimer
 This is an unofficial student-made helper tool and is not affiliated with IUST or the Samad system. All source code is publicly available for transparency.
+
+## 📄 License
+
+MIT — see [LICENSE](LICENSE).
